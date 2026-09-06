@@ -1,42 +1,63 @@
-from fastapi import FastAPI, Header, HTTPException, status
 import os
+import html
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 
-app = FastAPI()
+app = FastAPI(title="File Explorer")
 
-AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET")
+@app.get("/", response_class=HTMLResponse)
+@app.get("/{full_path:path}", response_class=HTMLResponse)
+def browse_files(full_path: str = ""):
+    target_path = os.path.abspath(os.path.join("/", full_path))
 
-def verify_token(x_auth_token: str):
-    if AUTH_TOKEN_SECRET and x_auth_token != AUTH_TOKEN_SECRET:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, 
-            detail="Token inválido"
-        )
+    if not os.path.exists(target_path):
+        raise HTTPException(status_code=404, detail="Ruta no encontrada")
 
-@app.get("/")
-def read_root(x_auth_token: str = Header(None)):
-    verify_token(x_auth_token)
-    return {"status": "ok", "message": "Endpoint activo en Vast.ai"}
+    if os.path.isfile(target_path):
+        try:
+            with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read(5000)  # Lee los primeros 5000 caracteres
+            escaped_content = html.escape(content)
+            return f"""
+            <html>
+                <body style="font-family: monospace; padding: 20px;">
+                    <a href="javascript:history.back()">&larr; Volver</a>
+                    <h2>Archivo: {target_path}</h2>
+                    <pre style="background: #f4f4f4; padding: 15px; border-radius: 5px;">{escaped_content}</pre>
+                </body>
+            </html>
+            """
+        except Exception as e:
+            return f"Error al leer archivo: {str(e)}"
 
-@app.get("/logs/comfyui")
-def read_comfyui_logs(x_auth_token: str = Header(None), lines: int = 50):
-    verify_token(x_auth_token)
-    log_path = "/workspace/comfyui.log"
-    if not os.path.exists(log_path):
-        return {"status": "error", "message": "Archivo comfyui.log no encontrado."}
-    
-    with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
-        content = f.readlines()
-    
-    return {"status": "ok", "logs": content[-lines:]}
+    # Si es un directorio, listar archivos y carpetas
+    try:
+        items = sorted(os.listdir(target_path))
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Permiso denegado")
 
-@app.get("/logs/server")
-def read_server_logs(x_auth_token: str = Header(None), lines: int = 50):
-    verify_token(x_auth_token)
-    log_path = "/workspace/server.log"
-    if not os.path.exists(log_path):
-        return {"status": "error", "message": "Archivo server.log no encontrado."}
-    
-    with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
-        content = f.readlines()
-    
-    return {"status": "ok", "logs": content[-lines:]}
+    parent_path = os.path.dirname(target_path)
+    parent_link = f'<li><a href="/{parent_path.lstrip("/")}">📁 .. (Subir)</a></li>' if target_path != "/" else ""
+
+    links = []
+    for item in items:
+        item_full_path = os.path.join(target_path, item).lstrip("/")
+        abs_item_path = os.path.join(target_path, item)
+        is_dir = os.path.isdir(abs_item_path)
+        icon = "📁" if is_dir else "📄"
+        links.append(f'<li>{icon} <a href="/{item_full_path}">{item}</a></li>')
+
+    items_html = "\n".join(links)
+
+    return f"""
+    <html>
+        <head><title>Explorador de Archivos</title></head>
+        <body style="font-family: Arial, sans-serif; padding: 20px;">
+            <h2>Ruta actual: {target_path}</h2>
+            <ul style="line-height: 1.8; list-style-type: none; padding-left: 0;">
+                {parent_link}
+                {items_html}
+            </ul>
+        </body>
+    </html>
+    """
