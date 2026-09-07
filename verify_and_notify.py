@@ -8,7 +8,7 @@ BACKEND_CALLBACK_URL = os.getenv("BACKEND_CALLBACK_URL")
 AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET")
 CONTAINER_ID = os.getenv("CONTAINER_ID", "unknown_instance")
 
-def check_service(url: str, max_retries: int = 30, delay: int = 5) -> bool:
+def check_service(url: str, max_retries: int = 50, delay: int = 5) -> bool:
     """Verifica si un puerto/servicio responde localmente."""
     for attempt in range(1, max_retries + 1):
         try:
